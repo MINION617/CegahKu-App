@@ -37,9 +37,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import id.cegahku.app.R
+import id.cegahku.app.data.AccountRepository
 import id.cegahku.app.data.DemoRepository
 import id.cegahku.app.data.model.Gender
+import id.cegahku.app.ui.account.SignOutButton
 import id.cegahku.app.ui.components.MutedText
 import id.cegahku.app.ui.components.SoftCard
 import id.cegahku.app.ui.home.fmt
@@ -51,8 +55,8 @@ import id.cegahku.app.ui.theme.StatusAmber
 @Composable
 fun ProfileScreen() {
     val repo = DemoRepository
-    val m = repo.mother
-    val c = repo.child
+    val m = AccountRepository.mother ?: return
+    val c = AccountRepository.child ?: return
     LazyColumn(
         modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 130.dp),
@@ -62,12 +66,12 @@ fun ProfileScreen() {
         item { SectionHeader("Bagian ibu") }
         item {
             val rows = buildList<Pair<String, String>> {
-                add("Tinggi badan" to "${m.heightCm} cm")
-                add("LILA" to "${fmt(m.lilaCm)} cm")
-                m.hbGdl?.let { add("Hb" to "${fmt(it)} g/dL") }
-                add("Penyakit" to if (m.diseases.isEmpty()) "Tidak ada catatan" else m.diseases.joinToString(", "))
+                add("Tinggi badan" to measure(m.heightCm, "cm"))
+                add("LILA" to measure(m.lilaCm, "cm"))
+                add("Hb" to measure(m.hbGdl, "g/dL"))
+                add("Penyakit" to (m.disease ?: "Tidak ada catatan"))
             }
-            PersonCard(R.drawable.maskot_ibu, "Ibu · ${m.phase.label}", m.name, rows)
+            PersonCard(R.drawable.maskot_ibu, listOfNotNull("Ibu", m.phase?.label).joinToString(" · "), m.name, rows)
         }
         if (m.risks.isNotEmpty()) {
             item {
@@ -85,7 +89,7 @@ fun ProfileScreen() {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Lock, contentDescription = null, tint = InkMuted, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                MutedText("Data ibu diisi dan diperbarui oleh ${m.recordedBy.ifBlank { "tenaga kesehatan" }}. Ibu hanya bisa melihat, tidak bisa mengubah.")
+                MutedText("Data ibu diisi dan diperbarui oleh ${m.recordedBy ?: "tenaga kesehatan"}. Ibu hanya bisa melihat, tidak bisa mengubah.")
             }
         }
         item { SectionHeader("Bagian anak") }
@@ -94,10 +98,11 @@ fun ProfileScreen() {
                 R.drawable.maskot_anak, "Anak", c.name,
                 listOf(
                     "Jenis kelamin" to if (c.gender == Gender.LakiLaki) "Laki-laki" else "Perempuan",
-                    "Berat lahir" to "${fmt(c.birthWeightKg)} kg",
-                    "Panjang lahir" to "${fmt(c.birthLengthCm)} cm",
-                    "Usia kehamilan" to "${c.gestationWeeks} minggu",
-                    "Batas pemantauan" to "5 tahun (${DemoRepository.MAX_CHILD_AGE_MONTHS} bulan)",
+                    "Tanggal lahir" to c.birthDate.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguageTag("id-ID"))),
+                    "Berat lahir" to measure(c.birthWeightKg, "kg"),
+                    "Panjang lahir" to measure(c.birthLengthCm, "cm"),
+                    "Usia kehamilan" to (c.gestationWeeks?.let { "$it minggu" } ?: NOT_FILLED),
+                    "Batas pemantauan" to "5 tahun (${AccountRepository.MAX_CHILD_AGE_MONTHS} bulan)",
                 ),
             )
         }
@@ -117,9 +122,13 @@ fun ProfileScreen() {
                 }
             }
         }
-        item { MutedText("Prototipe CegahKu · data contoh fiktif. Login dan penyimpanan cloud menyusul.") }
+        item { SignOutButton() }
     }
 }
+
+private const val NOT_FILLED = "Belum diisi"
+
+private fun measure(value: Double?, unit: String) = value?.let { "${fmt(it)} $unit" } ?: NOT_FILLED
 
 @Composable
 private fun PersonCard(@DrawableRes image: Int, role: String, name: String, rows: List<Pair<String, String>>) {

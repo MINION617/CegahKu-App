@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import id.cegahku.app.data.AccountRepository
 import id.cegahku.app.data.DemoRepository
 import id.cegahku.app.data.model.AnswerLevel
 import id.cegahku.app.ui.components.MutedText
@@ -53,6 +54,8 @@ import id.cegahku.app.ui.theme.CardWhite
 @Composable
 fun CheckScreen(onBack: () -> Unit, onSubmitted: (String) -> Unit) {
     val repo = DemoRepository
+    val child = AccountRepository.child ?: return
+    val hasWorker = AccountRepository.workers.isNotEmpty()
     val answers = remember { mutableStateMapOf<String, AnswerLevel>() }
     var note by remember { mutableStateOf("") }
     val groups = repo.checkQuestions.groupBy { it.group }
@@ -70,7 +73,7 @@ fun CheckScreen(onBack: () -> Unit, onSubmitted: (String) -> Unit) {
         ) {
             item {
                 SoftCard(Modifier.fillMaxWidth()) {
-                    Text("Untuk ${repo.child.name} · ${repo.latest().ageMonths} bulan", style = MaterialTheme.typography.titleSmall)
+                    Text("Untuk ${child.name} · ${child.ageMonths} bulan", style = MaterialTheme.typography.titleSmall)
                     MutedText("Jawaban dikirim ke tenaga kesehatan untuk ditinjau. Setelah rekomendasi diterima, chat dengan tenaga kesehatan terbuka.")
                     MutedText("Data ibu (tinggi, LILA, Hb, penyakit) diisi oleh tenaga kesehatan, jadi tidak perlu Anda isi.")
                 }
@@ -105,12 +108,13 @@ fun CheckScreen(onBack: () -> Unit, onSubmitted: (String) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Button(
-                onClick = { onSubmitted(repo.submitCheck(answers.toMap(), note)) },
-                enabled = answers.size == total,
+                onClick = { repo.submitCheck(answers.toMap(), note)?.let(onSubmitted) },
+                enabled = answers.size == total && hasWorker,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(if (answers.size == total) "Kirim ke tenaga kesehatan" else "Jawab semua pertanyaan (${answers.size}/$total)")
             }
+            if (!hasWorker) MutedText("Belum ada tenaga kesehatan yang aktif, jadi cek belum bisa dikirim.")
             MutedText("Hasilnya berupa rekomendasi dari tenaga kesehatan, bukan diagnosis.")
         }
     }

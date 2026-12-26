@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import id.cegahku.app.ui.account.AccountGate
 import id.cegahku.app.ui.navigation.CegahKuNavGraph
 import id.cegahku.app.ui.theme.CegahKuTheme
 
@@ -13,7 +14,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             CegahKuTheme {
-                CegahKuNavGraph()
+                AccountGate { CegahKuNavGraph() }
             }
         }
     }

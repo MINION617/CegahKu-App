@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import id.cegahku.app.data.AccountRepository
 import id.cegahku.app.data.DemoRepository
 import id.cegahku.app.data.model.ConsultationStatus
 import id.cegahku.app.ui.components.Avatar
@@ -81,6 +82,7 @@ fun ConsultationScreen(onOpenChat: (String) -> Unit, onStartCheck: () -> Unit) {
             }
         }
         item { SectionHeader("Percakapan") }
+        if (repo.consultations.isEmpty()) item { MutedText("Belum ada percakapan.") }
         items(repo.consultations, key = { it.id }) { c ->
             Surface(shape = RoundedCornerShape(22.dp), color = CardWhite, onClick = { onOpenChat(c.id) }, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -113,7 +115,8 @@ fun ConsultationScreen(onOpenChat: (String) -> Unit, onStartCheck: () -> Unit) {
             }
         }
         item { SectionHeader("Tenaga kesehatan") }
-        items(repo.workers, key = { it.id }) { w ->
+        if (AccountRepository.workers.isEmpty()) item { MutedText("Belum ada tenaga kesehatan yang aktif.") }
+        items(AccountRepository.workers, key = { it.id }) { w ->
             Surface(shape = RoundedCornerShape(22.dp), color = CardWhite, onClick = { repo.openConsultationFor(w)?.let { onOpenChat(it.id) } ?: onStartCheck() }, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(w.initials)
@@ -157,7 +160,7 @@ fun ChatScreen(consultationId: String, onBack: () -> Unit) {
         }
         if (repo.shareDataInConsultation) {
             Text(
-                "Kurva pertumbuhan dan data lahir ${repo.child.name} ikut dibagikan ke tenaga kesehatan ini.",
+                "Kurva pertumbuhan dan data lahir ${AccountRepository.child?.name} ikut dibagikan ke tenaga kesehatan ini.",
                 color = StatusGreen,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 20.dp).clip(RoundedCornerShape(12.dp)).background(CardWhite).padding(10.dp),

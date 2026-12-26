@@ -1,7 +1,15 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+}
+
+// SUPABASE_URL dan SUPABASE_KEY diisi di local.properties, yang tidak masuk git.
+val localProps = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
 android {
@@ -14,6 +22,9 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1-prototipe"
+        listOf("SUPABASE_URL", "SUPABASE_KEY").forEach {
+            buildConfigField("String", it, "\"${localProps.getProperty(it, "").trim()}\"")
+        }
     }
 
     buildTypes {
@@ -31,6 +42,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -45,5 +57,9 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
+    implementation(platform(libs.supabase.bom))
+    implementation(libs.supabase.auth)
+    implementation(libs.supabase.postgrest)
+    implementation(libs.ktor.client.okhttp)
     debugImplementation(libs.androidx.ui.tooling)
 }

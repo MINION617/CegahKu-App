@@ -6,9 +6,12 @@ Kotlin + Jetpack Compose, tema biru dan putih, maskot ibu dan anak beranimasi.
 ## Cara membuka
 1. Buka Android Studio, pilih **File > Open**, lalu pilih folder `CegahKu` ini.
 2. Tunggu Gradle Sync selesai (pertama kali butuh internet untuk mengunduh Gradle dan library).
-3. Jalankan di emulator atau HP (Android 8.0 / API 26 ke atas).
+3. Pasang database: buat proyek Supabase, lalu jalankan `supabase/cegahku_supabase.sql` sekali di SQL Editor. Untuk prototipe, matikan konfirmasi email di Authentication.
+4. Isi `local.properties` dengan `SUPABASE_URL=` dan `SUPABASE_KEY=` (publishable key, bukan secret key) dari menu Connect.
+5. Jalankan di emulator atau HP (Android 8.0 / API 26 ke atas).
 
 ## Isi prototipe
+- Akun: daftar dan masuk sebagai pasien, lalu isi data anak.
 - Beranda: sapaan, kartu utama dengan maskot beranimasi (anak masuk, ibu muncul, lalu pose sesuai status), fitur, tenaga kesehatan online, riwayat.
 - Anak: kurva z-score tinggi menurut umur, catat pengukuran bulanan (maskot berganti ke pose mengukur).
 - Cek gejala dan asupan: orang tua menjawab 9 pertanyaan (gejala dan riwayat penyakit anak, lingkungan rumah, asupan makan) lalu mengirimnya ke tenaga kesehatan.
@@ -18,8 +21,8 @@ Kotlin + Jetpack Compose, tema biru dan putih, maskot ibu dan anak beranimasi.
 - SOS: pilih kondisi, hitung mundur 5 detik yang bisa dibatalkan, status penjemputan (simulasi), tombol telepon 112.
 
 ## Catatan
-- Kalkulator WHO baru mencakup usia 0 sampai 24 bulan, sedangkan batas pemantauan aplikasi 60 bulan. Tabel LMS 24 sampai 60 bulan perlu ditambahkan.
+- Kalkulator WHO baru mencakup usia 0 sampai 24 bulan, jadi status anak 25 sampai 60 bulan belum tampil sampai tabel `standar_who` di database diisi.
 - Asupan detail (protein, karbohidrat, serat) belum dibuat; sementara pertanyaan asupan masih umum.
-- Semua data masih contoh fiktif di `data/DemoRepository.kt`.
+- Akun, data ibu, anak, pengukuran, dan daftar nakes dibaca dari Supabase (`data/AccountRepository.kt`). Konsultasi, chat, dan SOS masih simulasi.
 - Nilai standar WHO di `domain/WhoGrowthCalculator.kt` masih perkiraan; ganti dengan tabel LMS WHO lengkap sebelum dipakai sungguhan.
-- Tahap berikutnya: Firebase Authentication, Cloud Firestore (sinkron dengan website admin dan dokter), Room untuk offline, lokasi GPS asli untuk SOS.
+- Tahap berikutnya: konsultasi, chat, dan SOS lewat Supabase (sinkron dengan website nakes dan admin), Room untuk offline, lokasi GPS asli untuk SOS.

@@ -83,11 +83,10 @@ private val steps = listOf("SOS terkirim", "Diterima rumah sakit", "Ambulans ber
 /**
  * Layar SOS: pilih kondisi, tekan tombol, hitung mundur 5 detik yang bisa dibatalkan,
  * lalu pantau status penjemputan. Di prototipe, perubahan status disimulasikan;
- * versi asli membaca status dari Firestore yang diubah admin rumah sakit.
+ * versi asli membaca status dari Supabase yang diubah admin rumah sakit.
  */
 @Composable
 fun SosScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
     var phase by remember { mutableStateOf(SosPhase.Siap) }
     var count by remember { mutableIntStateOf(5) }
     var stepIndex by remember { mutableIntStateOf(0) }
@@ -128,16 +127,23 @@ fun SosScreen(onBack: () -> Unit) {
             }
         }
 
-        OutlinedButton(
-            onClick = { context.startActivity(Intent(Intent.ACTION_DIAL, "tel:112".toUri())) },
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            shape = RoundedCornerShape(16.dp),
-        ) {
-            Icon(Icons.Outlined.Call, contentDescription = null, tint = SosRed)
-            Spacer(Modifier.width(8.dp))
-            Text("Telepon darurat 112", color = SosRed, fontWeight = FontWeight.SemiBold)
-        }
+        EmergencyCallButton()
         MutedText("Jika rumah sakit belum merespons atau sinyal hilang, telepon langsung. Aplikasi ini bukan pengganti layanan darurat.")
+    }
+}
+
+/** Dipakai juga di layar sebelum masuk, supaya bantuan tetap bisa dihubungi tanpa akun atau internet. */
+@Composable
+fun EmergencyCallButton() {
+    val context = LocalContext.current
+    OutlinedButton(
+        onClick = { context.startActivity(Intent(Intent.ACTION_DIAL, "tel:112".toUri())) },
+        modifier = Modifier.fillMaxWidth().height(52.dp),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Icon(Icons.Outlined.Call, contentDescription = null, tint = SosRed)
+        Spacer(Modifier.width(8.dp))
+        Text("Telepon darurat 112", color = SosRed, fontWeight = FontWeight.SemiBold)
     }
 }
 

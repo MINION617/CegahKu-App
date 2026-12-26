@@ -29,8 +29,7 @@ object WhoGrowthCalculator {
     private val girlsMedian = mapOf(0 to 49.1, 6 to 65.7, 12 to 74.0, 18 to 80.7, 24 to 86.4)
     private val girlsSd = mapOf(0 to 1.85, 6 to 2.25, 12 to 2.55, 18 to 2.9, 24 to 3.2)
 
-    private fun interpolate(points: Map<Int, Double>, month: Int): Double {
-        val m = month.coerceIn(0, 24)
+    private fun interpolate(points: Map<Int, Double>, m: Int): Double {
         points[m]?.let { return it }
         val keys = points.keys.sorted()
         val lo = keys.last { it < m }
@@ -39,7 +38,9 @@ object WhoGrowthCalculator {
         return points.getValue(lo) + t * (points.getValue(hi) - points.getValue(lo))
     }
 
-    fun heightForAgeZ(gender: Gender, ageMonths: Int, heightCm: Double): Double {
+    /** Null di atas 24 bulan: tabel di sini berhenti di 24, dan memakainya untuk anak lebih tua membuat anak pendek tampak normal. */
+    fun heightForAgeZ(gender: Gender, ageMonths: Int, heightCm: Double): Double? {
+        if (ageMonths !in 0..24) return null
         val median = if (gender == Gender.LakiLaki) interpolate(boysMedian, ageMonths) else interpolate(girlsMedian, ageMonths)
         val sd = if (gender == Gender.LakiLaki) interpolate(boysSd, ageMonths) else interpolate(girlsSd, ageMonths)
         return ((heightCm - median) / sd * 10).roundToInt() / 10.0
@@ -55,7 +56,10 @@ object WhoGrowthCalculator {
     /** Peringatan jika z-score turun dua bulan berturut-turut. */
     fun isSlowing(records: List<GrowthRecord>): Boolean {
         if (records.size < 3) return false
-        val (a, b, c) = records.takeLast(3).map { it.zHeightForAge }
+        val (a, b, c) = records.takeLast(3).map { it.zHeightForAge ?: return false }
         return b < a && c < b
     }
 }
+
+/** Null bila z-score belum bisa dihitung. */
+val GrowthRecord.status: GrowthStatus? get() = zHeightForAge?.let(WhoGrowthCalculator::status)

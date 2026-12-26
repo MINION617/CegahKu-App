@@ -30,7 +30,8 @@ import id.cegahku.app.ui.theme.SosRed
 
 /** Kurva z-score tinggi menurut umur, dengan garis batas stunting -2 SD. Garis tergambar perlahan. */
 @Composable
-fun GrowthChart(records: List<GrowthRecord>, modifier: Modifier = Modifier) {
+fun GrowthChart(allRecords: List<GrowthRecord>, modifier: Modifier = Modifier) {
+    val records = allRecords.filter { it.zHeightForAge != null }
     val measurer = rememberTextMeasurer()
     val progress = remember { Animatable(0f) }
     LaunchedEffect(records.size) {
@@ -67,15 +68,15 @@ fun GrowthChart(records: List<GrowthRecord>, modifier: Modifier = Modifier) {
 
         val path = Path()
         records.forEachIndexed { i, r ->
-            val p = Offset(x(r.ageMonths), y(r.zHeightForAge))
+            val p = Offset(x(r.ageMonths), y(r.zHeightForAge!!))
             if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
         }
         clipRect(right = left + w * progress.value + 8.dp.toPx()) {
             drawPath(path, Blue, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             records.forEachIndexed { i, r ->
-                val c = Offset(x(r.ageMonths), y(r.zHeightForAge))
+                val c = Offset(x(r.ageMonths), y(r.zHeightForAge!!))
                 if (i == records.lastIndex) {
-                    val (_, color) = statusColors(WhoGrowthCalculator.status(r.zHeightForAge))
+                    val (_, color) = statusColors(WhoGrowthCalculator.status(r.zHeightForAge!!))
                     drawCircle(CardWhite, radius = 8.dp.toPx(), center = c)
                     drawCircle(color, radius = 6.dp.toPx(), center = c)
                 } else {

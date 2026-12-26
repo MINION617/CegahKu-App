@@ -47,8 +47,8 @@ enum class MascotPose(@DrawableRes val res: Int, val description: String) {
     Ibu(R.drawable.maskot_ibu, "Ibu tersenyum");
 
     companion object {
-        fun forStatus(status: GrowthStatus) = when (status) {
-            GrowthStatus.SesuaiUmur -> Melambai
+        fun forStatus(status: GrowthStatus?) = when (status) {
+            GrowthStatus.SesuaiUmur, null -> Melambai
             GrowthStatus.PerluDipantau -> Gandeng
             GrowthStatus.PerluPerhatian -> Peluk
         }

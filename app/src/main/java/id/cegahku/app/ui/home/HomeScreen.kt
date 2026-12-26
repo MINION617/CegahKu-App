@@ -53,10 +53,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import id.cegahku.app.data.AccountRepository
 import id.cegahku.app.data.DemoRepository
+import id.cegahku.app.data.model.GrowthRecord
 import id.cegahku.app.data.model.HealthWorker
+import id.cegahku.app.data.model.initialsOf
 import id.cegahku.app.domain.GrowthStatus
-import id.cegahku.app.domain.WhoGrowthCalculator
+import id.cegahku.app.domain.status
 import id.cegahku.app.ui.components.Avatar
 import id.cegahku.app.ui.components.MascotPose
 import id.cegahku.app.ui.components.MascotStage
@@ -88,22 +91,24 @@ fun HomeScreen(
     onOpenMother: () -> Unit,
 ) {
     val repo = DemoRepository
-    val latest = repo.latest()
-    val status = WhoGrowthCalculator.status(latest.zHeightForAge)
+    val account = AccountRepository
+    val mother = account.mother ?: return
+    val child = account.child ?: return
+    val latest = account.growth.lastOrNull()
+    val status = latest?.status
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 130.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        item { Greeting(motherName = repo.mother.name, childName = repo.child.name) }
+        item { Greeting(motherName = mother.name, childName = child.name) }
         item { SearchBox() }
         item {
             HeroCard(
-                childName = repo.child.name,
-                ageMonths = latest.ageMonths,
-                heightCm = latest.heightCm,
-                status = status,
+                childName = child.name,
+                ageMonths = child.ageMonths,
+                latest = latest,
                 onPrimary = if (status == GrowthStatus.PerluPerhatian) onStartCheck else onOpenGrowth,
             )
         }
@@ -117,8 +122,9 @@ fun HomeScreen(
         }
         item { SectionHeader("Tenaga kesehatan online", action = "Lihat semua", onAction = onOpenConsultations) }
         item {
+            if (account.workers.isEmpty()) MutedText("Belum ada tenaga kesehatan yang aktif.")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(repo.workers) { w ->
+                items(account.workers) { w ->
                     WorkerCard(w) { repo.openConsultationFor(w)?.let { onOpenChat(it.id) } ?: onStartCheck() }
                 }
             }
@@ -129,8 +135,8 @@ fun HomeScreen(
                 repo.recommendations().firstOrNull()?.let { entry ->
                     HistoryRow(Icons.Outlined.Description, "Rekomendasi terakhir", entry.second.title, entry.second.date)
                 }
-                HistoryRow(Icons.Outlined.Straighten, "Ukur terakhir", "${fmt(latest.heightCm)} cm · ${fmt(latest.weightKg)} kg", "bulan ke-${latest.ageMonths}")
-                HistoryRow(Icons.Outlined.Forum, "Konsultasi terakhir", repo.consultations.first().topic, repo.consultations.first().status.label)
+                HistoryRow(Icons.Outlined.Straighten, "Ukur terakhir", latest?.let { "${fmt(it.heightCm)} cm · ${fmt(it.weightKg)} kg" } ?: "Belum ada pengukuran", latest?.let { "bulan ke-${it.ageMonths}" }.orEmpty())
+                repo.consultations.firstOrNull()?.let { HistoryRow(Icons.Outlined.Forum, "Konsultasi terakhir", it.topic, it.status.label) }
                 HistoryRow(Icons.Outlined.Vaccines, "Imunisasi berikutnya", "Booster DPT-HB-Hib", "usia 18 bln")
                 HistoryRow(Icons.Outlined.Event, "Posyandu", "Posyandu Melati, Desa Sumberagung", "tgl 10")
             }
@@ -143,7 +149,7 @@ fun fmt(v: Double) = String.format(java.util.Locale.forLanguageTag("id-ID"), "%.
 @Composable
 private fun Greeting(motherName: String, childName: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Avatar(motherName.split(" ").take(2).joinToString("") { it.take(1) })
+        Avatar(initialsOf(motherName))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text("Halo, Bu ${motherName.substringBefore(" ")}", color = InkMuted, style = MaterialTheme.typography.bodySmall)
@@ -176,7 +182,8 @@ private fun SearchBox() {
 }
 
 @Composable
-private fun HeroCard(childName: String, ageMonths: Int, heightCm: Double, status: GrowthStatus, onPrimary: () -> Unit) {
+private fun HeroCard(childName: String, ageMonths: Int, latest: GrowthRecord?, onPrimary: () -> Unit) {
+    val status = latest?.status
     Surface(shape = RoundedCornerShape(28.dp), color = Blue, shadowElevation = 10.dp, modifier = Modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().height(236.dp).background(Brush.linearGradient(listOf(BlueLight, Blue)))) {
             // lingkaran dekoratif di belakang maskot
@@ -185,10 +192,13 @@ private fun HeroCard(childName: String, ageMonths: Int, heightCm: Double, status
 
             Column(Modifier.fillMaxWidth(0.58f).fillMaxHeight().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("$childName · $ageMonths bulan", color = CardWhite, style = MaterialTheme.typography.titleLarge)
-                StatusChip(status)
+                if (status != null) StatusChip(status)
                 Text(
-                    if (status == GrowthStatus.PerluPerhatian) "Tinggi $childName perlu dipantau lebih dekat. Isi cek gejala dan asupan ya."
-                    else "Tinggi ${fmt(heightCm)} cm. Ukur lagi bulan depan.",
+                    when {
+                        latest == null -> "Belum ada pengukuran. Catat tinggi dan berat $childName dulu ya."
+                        status == GrowthStatus.PerluPerhatian -> "Tinggi $childName perlu dipantau lebih dekat. Isi cek gejala dan asupan ya."
+                        else -> "Tinggi ${fmt(latest.heightCm)} cm. Ukur lagi bulan depan."
+                    },
                     color = CardWhite.copy(alpha = 0.92f),
                     style = MaterialTheme.typography.bodySmall,
                 )
