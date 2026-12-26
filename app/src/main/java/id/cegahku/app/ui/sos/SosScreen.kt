@@ -1,6 +1,8 @@
 package id.cegahku.app.ui.sos
 
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -48,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +66,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import id.cegahku.app.R
+import id.cegahku.app.data.ConsultationRepository
+import id.cegahku.app.data.model.SosAlert
+import id.cegahku.app.data.tryServer
 import id.cegahku.app.ui.components.MutedText
 import id.cegahku.app.ui.theme.CardWhite
 import id.cegahku.app.ui.theme.SurfaceMuted
@@ -74,41 +80,67 @@ import id.cegahku.app.ui.theme.Line
 import id.cegahku.app.ui.theme.SosRed
 import id.cegahku.app.ui.theme.SosRedSoft
 import id.cegahku.app.ui.theme.StatusGreen
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.util.UUID
 
-private enum class SosPhase { Siap, HitungMundur, Terkirim }
+private enum class SosPhase { Siap, HitungMundur, Mengirim }
 
-private val steps = listOf("SOS terkirim", "Diterima rumah sakit", "Ambulans berangkat", "Pasien dijemput")
+/** Status di database dan kalimatnya untuk pasien. */
+private val steps = listOf(
+    "Baru" to "SOS terkirim",
+    "Diterima" to "Diterima rumah sakit",
+    "Ambulans berangkat" to "Ambulans berangkat",
+    "Pasien dijemput" to "Pasien dijemput",
+    "Selesai" to "Selesai",
+)
 
 /**
  * Layar SOS: pilih kondisi, tekan tombol, hitung mundur 5 detik yang bisa dibatalkan,
- * lalu pantau status penjemputan. Di prototipe, perubahan status disimulasikan;
- * versi asli membaca status dari Supabase yang diubah admin rumah sakit.
+ * lalu pantau status penjemputan yang diubah admin rumah sakit di website.
  */
 @Composable
 fun SosScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val sos = ConsultationRepository.sos
     var phase by remember { mutableStateOf(SosPhase.Siap) }
     var count by remember { mutableIntStateOf(5) }
-    var stepIndex by remember { mutableIntStateOf(0) }
     var condition by remember { mutableStateOf("Persalinan") }
+    var error by remember { mutableStateOf<String?>(null) }
+    // Id baru hanya setelah berhasil, jadi kirim ulang tidak membuat dua SOS.
+    var clientId by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
+    // SOS yang selesai saat layar ini terbuka tetap ditampilkan sampai layar ditutup.
+    var watchedId by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(sos) { if (sos?.active == true) watchedId = sos.id }
+
+    var locationAllowed by remember { mutableStateOf(hasLocationPermission(context)) }
+    val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        locationAllowed = hasLocationPermission(context)
+    }
+    LaunchedEffect(Unit) { if (!locationAllowed) askLocation.launch(locationPermissions) }
 
     LaunchedEffect(phase) {
-        when (phase) {
-            SosPhase.HitungMundur -> {
-                count = 5
-                while (count > 0) { delay(1000); count-- }
-                stepIndex = 0
-                phase = SosPhase.Terkirim
-            }
-            SosPhase.Terkirim -> {
-                for (i in 1..3) { delay(4000); stepIndex = i }
-            }
-            SosPhase.Siap -> Unit
+        if (phase != SosPhase.HitungMundur) return@LaunchedEffect
+        // Lokasi dicari selama hitung mundur. Bila belum dapat, SOS tetap dikirim memakai alamat di akun.
+        val location = async { currentLocation(context) }
+        count = 5
+        while (count > 0) { delay(1000); count-- }
+        val here = if (location.isCompleted) location.await() else null
+        location.cancel()
+        // Setelah hitungan habis SOS harus tetap terkirim walaupun layar ditutup.
+        withContext(NonCancellable) {
+            phase = SosPhase.Mengirim
+            error = tryServer { ConsultationRepository.sendSos(condition, here?.latitude, here?.longitude, clientId) }
+            if (error == null) clientId = UUID.randomUUID().toString()
+            phase = SosPhase.Siap
         }
     }
 
+    val sent = sos?.takeIf { it.active || it.id == watchedId }
     Column(
-        Modifier.fillMaxSize().background(if (phase == SosPhase.Terkirim) MaterialTheme.colorScheme.background else SosRedSoft)
+        Modifier.fillMaxSize().background(if (sent != null) MaterialTheme.colorScheme.background else SosRedSoft)
             .windowInsetsPadding(WindowInsets.statusBars).navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
@@ -119,11 +151,27 @@ fun SosScreen(onBack: () -> Unit) {
             Text("Bantuan darurat", style = MaterialTheme.typography.titleLarge)
         }
 
-        AnimatedContent(targetState = phase, label = "fase") { p ->
-            when (p) {
-                SosPhase.Siap -> ReadyContent(condition, onCondition = { condition = it }, onPress = { phase = SosPhase.HitungMundur })
-                SosPhase.HitungMundur -> CountdownContent(count, onCancel = { phase = SosPhase.Siap })
-                SosPhase.Terkirim -> SentContent(condition, stepIndex)
+        error?.let {
+            Surface(shape = RoundedCornerShape(16.dp), color = CardWhite, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "SOS BELUM terkirim. $it Telepon 112 sekarang, atau tekan SOS lagi.",
+                    color = SosRed, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(16.dp),
+                )
+            }
+        }
+        if (sent != null) {
+            SentContent(sent)
+        } else {
+            AnimatedContent(targetState = phase, label = "fase") { p ->
+                when (p) {
+                    SosPhase.Siap -> ReadyContent(
+                        condition, locationAllowed,
+                        onCondition = { condition = it },
+                        onPress = { error = null; phase = SosPhase.HitungMundur },
+                    )
+                    SosPhase.HitungMundur -> CountdownContent(count, onCancel = { phase = SosPhase.Siap })
+                    SosPhase.Mengirim -> Text("Mengirim SOS…", style = MaterialTheme.typography.titleLarge)
+                }
             }
         }
 
@@ -148,7 +196,7 @@ fun EmergencyCallButton() {
 }
 
 @Composable
-private fun ReadyContent(condition: String, onCondition: (String) -> Unit, onPress: () -> Unit) {
+private fun ReadyContent(condition: String, locationAllowed: Boolean, onCondition: (String) -> Unit, onPress: () -> Unit) {
     val pulse by rememberInfiniteTransition(label = "denyut").animateFloat(
         1f, 1.12f, infiniteRepeatable(tween(1000), RepeatMode.Reverse), label = "denyutSkala",
     )
@@ -177,7 +225,10 @@ private fun ReadyContent(condition: String, onCondition: (String) -> Unit, onPre
                 }
             }
         }
-        MutedText("Lokasi Anda dikirim otomatis ke rumah sakit.")
+        MutedText(
+            if (locationAllowed) "Lokasi dan alamat Anda dikirim otomatis ke rumah sakit."
+            else "Lokasi tidak diizinkan. Rumah sakit memakai alamat di akun Anda.",
+        )
     }
 }
 
@@ -201,15 +252,16 @@ private fun CountdownContent(count: Int, onCancel: () -> Unit) {
 }
 
 @Composable
-private fun SentContent(condition: String, stepIndex: Int) {
+private fun SentContent(sos: SosAlert) {
+    val stepIndex = steps.indexOfFirst { it.first == sos.status }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
         Surface(shape = RoundedCornerShape(24.dp), color = BlueSoft, modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Image(painterResource(R.drawable.maskot_peluk), contentDescription = "Ibu memeluk anak", contentScale = ContentScale.Fit, modifier = Modifier.size(96.dp))
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text("Tenang, bantuan sedang diproses", style = MaterialTheme.typography.titleMedium)
-                    MutedText("$condition · RS Mitra Sehat")
+                    Text(if (sos.active) "Tenang, bantuan sedang diproses" else "Penjemputan selesai", style = MaterialTheme.typography.titleMedium)
+                    MutedText(listOfNotNull(sos.condition, sos.hospital).joinToString(" · "))
                 }
             }
         }
@@ -217,7 +269,7 @@ private fun SentContent(condition: String, stepIndex: Int) {
         Surface(shape = RoundedCornerShape(24.dp), color = CardWhite, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Status penjemputan", style = MaterialTheme.typography.titleSmall)
-                steps.forEachIndexed { i, label ->
+                steps.forEachIndexed { i, (_, label) ->
                     val done = i <= stepIndex
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -229,7 +281,7 @@ private fun SentContent(condition: String, stepIndex: Int) {
                         Text(label, color = if (done) Ink else InkMuted, fontWeight = if (i == stepIndex) FontWeight.SemiBold else FontWeight.Normal)
                     }
                 }
-                MutedText("Simulasi prototipe: status berganti tiap 4 detik.")
+                MutedText("Status diperbarui oleh rumah sakit.")
             }
         }
     }

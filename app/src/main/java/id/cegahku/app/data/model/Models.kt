@@ -1,9 +1,7 @@
 package id.cegahku.app.data.model
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.SnapshotStateList
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import java.time.LocalDate
 import java.time.Period
 
@@ -65,6 +63,8 @@ fun initialsOf(name: String): String =
 
 data class Message(
     val fromMe: Boolean,
+    /** Pemberitahuan otomatis, misalnya rujukan dibuat. */
+    val fromSystem: Boolean,
     val text: String,
     val time: String,
 )
@@ -76,16 +76,23 @@ enum class AnswerLevel(val label: String, val cf: Double) {
     Ya("Ya", 1.0),
 }
 
-data class CheckQuestion(val id: String, val group: String, val text: String)
+@Serializable
+data class CheckQuestion(
+    @SerialName("var_kode") val id: String,
+    @SerialName("kelompok") val group: String,
+    @SerialName("pertanyaan") val text: String,
+)
 
 /** Rekomendasi yang dikirim tenaga kesehatan setelah meninjau hasil. Pasien tidak menerima skor atau kategori risiko. */
 data class Recommendation(
-    val title: String,
     val text: String,
     val byName: String,
     val byRole: String,
     val date: String,
-)
+) {
+    /** Baris saran pertama, tanpa kalimat pembuka dan tanda butir. */
+    val summary: String get() = (text.lines().firstOrNull { it.startsWith("- ") } ?: text).removePrefix("- ")
+}
 
 enum class ConsultationStatus(val label: String) {
     Ditinjau("Menunggu tinjauan nakes"),
@@ -94,19 +101,20 @@ enum class ConsultationStatus(val label: String) {
     Selesai("Selesai"),
 }
 
-class Consultation(
+data class Consultation(
     val id: String,
     val worker: HealthWorker,
     val topic: String,
-    val messages: SnapshotStateList<Message>,
-    status: ConsultationStatus,
-    val answers: Map<String, AnswerLevel> = emptyMap(),
-    recommendation: Recommendation? = null,
+    val messages: List<Message>,
+    val status: ConsultationStatus,
+    val sharesData: Boolean,
+    val recommendation: Recommendation?,
 ) {
-    /** Disimpan sebagai state supaya layar ikut berubah saat status berganti. */
-    var status by mutableStateOf(status)
-    var recommendation by mutableStateOf(recommendation)
-
     /** Chat terkunci sampai tenaga kesehatan mengirim rekomendasi. */
     val locked: Boolean get() = status == ConsultationStatus.Ditinjau
+}
+
+/** Status memakai kata yang sama dengan database: Baru, Diterima, Ambulans berangkat, Pasien dijemput, Selesai. */
+data class SosAlert(val id: String, val condition: String, val status: String, val hospital: String?) {
+    val active: Boolean get() = status != "Selesai"
 }

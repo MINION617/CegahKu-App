@@ -1,7 +1,6 @@
 package id.cegahku.app.ui.consultation
 
 import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.ui.text.style.TextAlign
@@ -46,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,8 +53,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.cegahku.app.data.AccountRepository
-import id.cegahku.app.data.DemoRepository
+import id.cegahku.app.data.ConsultationRepository
 import id.cegahku.app.data.model.ConsultationStatus
+import id.cegahku.app.data.tryServer
+import id.cegahku.app.ui.account.ErrorText
 import id.cegahku.app.ui.components.Avatar
 import id.cegahku.app.ui.components.MutedText
 import id.cegahku.app.ui.components.SectionHeader
@@ -66,10 +68,12 @@ import id.cegahku.app.ui.theme.BlueDark
 import id.cegahku.app.ui.theme.BlueSoft
 import id.cegahku.app.ui.theme.StatusAmber
 import id.cegahku.app.ui.theme.StatusGreen
+import kotlinx.coroutines.launch
+import java.util.UUID
 
 @Composable
 fun ConsultationScreen(onOpenChat: (String) -> Unit, onStartCheck: () -> Unit) {
-    val repo = DemoRepository
+    val repo = ConsultationRepository
     LazyColumn(
         modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 130.dp),
@@ -117,7 +121,7 @@ fun ConsultationScreen(onOpenChat: (String) -> Unit, onStartCheck: () -> Unit) {
         item { SectionHeader("Tenaga kesehatan") }
         if (AccountRepository.workers.isEmpty()) item { MutedText("Belum ada tenaga kesehatan yang aktif.") }
         items(AccountRepository.workers, key = { it.id }) { w ->
-            Surface(shape = RoundedCornerShape(22.dp), color = CardWhite, onClick = { repo.openConsultationFor(w)?.let { onOpenChat(it.id) } ?: onStartCheck() }, modifier = Modifier.fillMaxWidth()) {
+            Surface(shape = RoundedCornerShape(22.dp), color = CardWhite, onClick = { repo.openWith(w)?.let { onOpenChat(it.id) } ?: onStartCheck() }, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(w.initials)
                     Spacer(Modifier.width(12.dp))
@@ -134,9 +138,14 @@ fun ConsultationScreen(onOpenChat: (String) -> Unit, onStartCheck: () -> Unit) {
 
 @Composable
 fun ChatScreen(consultationId: String, onBack: () -> Unit) {
-    val repo = DemoRepository
-    val c = repo.findConsultation(consultationId)
+    val repo = ConsultationRepository
+    val c = repo.find(consultationId)
     var text by remember { mutableStateOf("") }
+    // Teks yang sama memakai id yang sama, jadi kirim ulang setelah sinyal putus tidak menjadi pesan ganda.
+    val clientId = remember(text) { UUID.randomUUID().toString() }
+    var sending by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val count = c?.messages?.size ?: 0
     val hasRec = c?.recommendation != null
@@ -158,9 +167,9 @@ fun ChatScreen(consultationId: String, onBack: () -> Unit) {
             Text("Percakapan tidak ditemukan.", modifier = Modifier.padding(20.dp))
             return@Column
         }
-        if (repo.shareDataInConsultation) {
+        if (c.sharesData) {
             Text(
-                "Kurva pertumbuhan dan data lahir ${AccountRepository.child?.name} ikut dibagikan ke tenaga kesehatan ini.",
+                "Kurva pertumbuhan ${AccountRepository.child?.name} ikut dibagikan ke tenaga kesehatan ini.",
                 color = StatusGreen,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 20.dp).clip(RoundedCornerShape(12.dp)).background(CardWhite).padding(10.dp),
@@ -168,7 +177,7 @@ fun ChatScreen(consultationId: String, onBack: () -> Unit) {
         }
         if (c.locked) {
             // Alur dosen: tidak langsung chat. Chat terkunci sampai tenaga kesehatan mengirim rekomendasi.
-            LockedPanel(c.worker.name, onDemo = { repo.simulateRecommendation(c.id) }, modifier = Modifier.weight(1f))
+            LockedPanel(c.worker.name, modifier = Modifier.weight(1f))
             return@Column
         }
         LazyColumn(
@@ -179,6 +188,13 @@ fun ChatScreen(consultationId: String, onBack: () -> Unit) {
         ) {
             c.recommendation?.let { rec -> item { RecommendationCard(rec) } }
             items(c.messages) { m ->
+                if (m.fromSystem) {
+                    Text(
+                        "${m.text} (${m.time})", color = InkMuted, textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth(),
+                    )
+                    return@items
+                }
                 Box(Modifier.fillMaxWidth(), contentAlignment = if (m.fromMe) Alignment.CenterEnd else Alignment.CenterStart) {
                     Column(
                         Modifier.widthIn(max = 290.dp)
@@ -195,10 +211,16 @@ fun ChatScreen(consultationId: String, onBack: () -> Unit) {
                 item { MutedText("Menunggu balasan ${c.worker.name}…") }
             }
         }
+        if (c.status == ConsultationStatus.Selesai) {
+            MutedText("Konsultasi ini sudah selesai. Mulai cek baru bila ada keluhan lain.", Modifier.navigationBarsPadding().padding(20.dp))
+            return@Column
+        }
+        error?.let { Box(Modifier.padding(horizontal = 20.dp)) { ErrorText(it) } }
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = text,
-                onValueChange = { text = it },
+                onValueChange = { text = it.take(MAX_MESSAGE) },
+                enabled = !sending,
                 placeholder = { Text("Tulis pertanyaan…") },
                 shape = RoundedCornerShape(20.dp),
                 colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = CardWhite, unfocusedContainerColor = CardWhite, focusedBorderColor = Blue, unfocusedBorderColor = BlueSoft),
@@ -208,7 +230,15 @@ fun ChatScreen(consultationId: String, onBack: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             Surface(
                 shape = CircleShape, color = if (text.isBlank()) BlueSoft else Blue, modifier = Modifier.size(52.dp),
-                onClick = { if (text.isNotBlank()) { repo.sendMessage(c.id, text.trim()); text = "" } },
+                enabled = text.isNotBlank() && !sending,
+                onClick = {
+                    sending = true
+                    scope.launch {
+                        error = tryServer { repo.sendMessage(c.id, text.trim(), clientId) }
+                        if (error == null) text = ""
+                        sending = false
+                    }
+                },
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Kirim", tint = if (text.isBlank()) BlueDark else CardWhite)
@@ -218,8 +248,11 @@ fun ChatScreen(consultationId: String, onBack: () -> Unit) {
     }
 }
 
+/** Batas yang sama dengan database. */
+private const val MAX_MESSAGE = 4000
+
 @Composable
-private fun LockedPanel(workerName: String, onDemo: () -> Unit, modifier: Modifier = Modifier) {
+private fun LockedPanel(workerName: String, modifier: Modifier = Modifier) {
     Column(
         modifier.fillMaxWidth().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -236,7 +269,5 @@ private fun LockedPanel(workerName: String, onDemo: () -> Unit, modifier: Modifi
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
         )
-        OutlinedButton(onClick = onDemo) { Text("Uji coba: nakes mengirim rekomendasi") }
-        MutedText("Tombol uji coba hanya ada di prototipe. Di sistem asli, rekomendasi dikirim dari website tenaga kesehatan.")
     }
 }

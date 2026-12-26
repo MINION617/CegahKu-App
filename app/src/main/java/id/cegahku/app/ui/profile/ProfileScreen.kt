@@ -31,18 +31,26 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import id.cegahku.app.R
 import id.cegahku.app.data.AccountRepository
-import id.cegahku.app.data.DemoRepository
+import id.cegahku.app.data.ConsultationRepository
 import id.cegahku.app.data.model.Gender
+import id.cegahku.app.data.tryServer
+import id.cegahku.app.ui.account.ErrorText
 import id.cegahku.app.ui.account.SignOutButton
 import id.cegahku.app.ui.components.MutedText
 import id.cegahku.app.ui.components.SoftCard
@@ -54,9 +62,12 @@ import id.cegahku.app.ui.theme.StatusAmber
 
 @Composable
 fun ProfileScreen() {
-    val repo = DemoRepository
+    val repo = ConsultationRepository
     val m = AccountRepository.mother ?: return
     val c = AccountRepository.child ?: return
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    var shareError by remember { mutableStateOf<String?>(null) }
     LazyColumn(
         modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 130.dp),
@@ -111,15 +122,23 @@ fun ProfileScreen() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Bagikan data saat konsultasi", style = MaterialTheme.typography.titleSmall)
-                        MutedText("Kurva pertumbuhan dan data lahir ikut terkirim ke tenaga kesehatan yang Anda ajak bicara.")
+                        MutedText("Tenaga kesehatan yang Anda ajak bicara bisa melihat kurva pertumbuhan. Data lahir selalu terlihat.")
                     }
                     Spacer(Modifier.width(12.dp))
                     Switch(
-                        checked = repo.shareDataInConsultation,
-                        onCheckedChange = { repo.shareDataInConsultation = it },
+                        checked = repo.shareData,
+                        onCheckedChange = {
+                            saving = true
+                            scope.launch {
+                                shareError = tryServer { repo.changeShareData(it) }
+                                saving = false
+                            }
+                        },
+                        enabled = !saving,
                         colors = SwitchDefaults.colors(checkedTrackColor = Blue),
                     )
                 }
+                ErrorText(shareError)
             }
         }
         item { SignOutButton() }

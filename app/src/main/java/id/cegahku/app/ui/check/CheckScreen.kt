@@ -27,17 +27,23 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import id.cegahku.app.data.AccountRepository
-import id.cegahku.app.data.DemoRepository
+import id.cegahku.app.data.ConsultationRepository
 import id.cegahku.app.data.model.AnswerLevel
+import id.cegahku.app.data.model.CheckQuestion
+import id.cegahku.app.data.tryServer
+import id.cegahku.app.ui.account.ErrorText
 import id.cegahku.app.ui.components.MutedText
 import id.cegahku.app.ui.components.SoftCard
 import id.cegahku.app.ui.theme.AppBackground
@@ -45,6 +51,8 @@ import id.cegahku.app.ui.theme.Blue
 import id.cegahku.app.ui.theme.BlueDark
 import id.cegahku.app.ui.theme.BlueSoft
 import id.cegahku.app.ui.theme.CardWhite
+import kotlinx.coroutines.launch
+import java.util.UUID
 
 /**
  * Cek gejala dan asupan: orang tua menjawab pertanyaan tentang gejala, riwayat penyakit, lingkungan, dan asupan makan anak.
@@ -53,13 +61,21 @@ import id.cegahku.app.ui.theme.CardWhite
  */
 @Composable
 fun CheckScreen(onBack: () -> Unit, onSubmitted: (String) -> Unit) {
-    val repo = DemoRepository
+    val repo = ConsultationRepository
     val child = AccountRepository.child ?: return
     val hasWorker = AccountRepository.workers.isNotEmpty()
     val answers = remember { mutableStateMapOf<String, AnswerLevel>() }
     var note by remember { mutableStateOf("") }
-    val groups = repo.checkQuestions.groupBy { it.group }
-    val total = repo.checkQuestions.size
+    var questions by remember { mutableStateOf<List<CheckQuestion>>(emptyList()) }
+    var attempt by remember { mutableStateOf(0) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var sending by remember { mutableStateOf(false) }
+    // Tetap sama saat dikirim ulang, jadi sinyal yang putus tidak membuat konsultasi ganda.
+    val clientId = rememberSaveable { UUID.randomUUID().toString() }
+    val scope = rememberCoroutineScope()
+    val total = questions.size
+
+    LaunchedEffect(attempt) { error = tryServer { questions = repo.questions() } }
 
     Column(Modifier.fillMaxSize().background(AppBackground).windowInsetsPadding(WindowInsets.statusBars).imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -75,21 +91,25 @@ fun CheckScreen(onBack: () -> Unit, onSubmitted: (String) -> Unit) {
                 SoftCard(Modifier.fillMaxWidth()) {
                     Text("Untuk ${child.name} · ${child.ageMonths} bulan", style = MaterialTheme.typography.titleSmall)
                     MutedText("Jawaban dikirim ke tenaga kesehatan untuk ditinjau. Setelah rekomendasi diterima, chat dengan tenaga kesehatan terbuka.")
+                    MutedText(
+                        if (repo.shareData) "Kurva pertumbuhan ${child.name} ikut dibagikan. Bisa diubah di Profil."
+                        else "Kurva pertumbuhan ${child.name} tidak dibagikan. Bisa diubah di Profil.",
+                    )
                     MutedText("Data ibu (tinggi, LILA, Hb, penyakit) diisi oleh tenaga kesehatan, jadi tidak perlu Anda isi.")
                 }
             }
-            groups.forEach { (group, questions) ->
+            questions.groupBy { it.group }.forEach { (group, items) ->
                 item(key = "group-$group") {
                     Text(group, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                 }
-                items(questions, key = { it.id }) { q ->
+                items(items, key = { it.id }) { q ->
                     QuestionCard(text = q.text, selected = answers[q.id], onSelect = { answers[q.id] = it })
                 }
             }
             item {
                 OutlinedTextField(
                     value = note,
-                    onValueChange = { note = it },
+                    onValueChange = { note = it.take(MAX_NOTE) },
                     label = { Text("Keluhan lain (boleh dikosongkan)") },
                     shape = RoundedCornerShape(20.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -107,18 +127,42 @@ fun CheckScreen(onBack: () -> Unit, onSubmitted: (String) -> Unit) {
             Modifier.fillMaxWidth().background(CardWhite).navigationBarsPadding().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Button(
-                onClick = { repo.submitCheck(answers.toMap(), note)?.let(onSubmitted) },
-                enabled = answers.size == total && hasWorker,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(if (answers.size == total) "Kirim ke tenaga kesehatan" else "Jawab semua pertanyaan (${answers.size}/$total)")
+            ErrorText(error)
+            if (questions.isEmpty()) {
+                Button(onClick = { attempt++ }, enabled = error != null, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (error != null) "Coba lagi" else "Memuat pertanyaan…")
+                }
+            } else {
+                Button(
+                    onClick = {
+                        sending = true
+                        scope.launch {
+                            var id = ""
+                            error = tryServer { id = repo.submitCheck(child.id, answers.toMap(), note.trim(), clientId) }
+                            sending = false
+                            if (error == null) onSubmitted(id)
+                        }
+                    },
+                    enabled = answers.size == total && hasWorker && !sending,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        when {
+                            sending -> "Mengirim…"
+                            answers.size == total -> "Kirim ke tenaga kesehatan"
+                            else -> "Jawab semua pertanyaan (${answers.size}/$total)"
+                        },
+                    )
+                }
             }
             if (!hasWorker) MutedText("Belum ada tenaga kesehatan yang aktif, jadi cek belum bisa dikirim.")
             MutedText("Hasilnya berupa rekomendasi dari tenaga kesehatan, bukan diagnosis.")
         }
     }
 }
+
+/** Keluhan jadi pesan pertama di chat, dan database membatasi satu pesan 4000 huruf. */
+private const val MAX_NOTE = 4000
 
 @Composable
 private fun QuestionCard(text: String, selected: AnswerLevel?, onSelect: (AnswerLevel) -> Unit) {

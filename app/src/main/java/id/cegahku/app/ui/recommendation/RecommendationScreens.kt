@@ -28,9 +28,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import id.cegahku.app.data.DemoRepository
+import id.cegahku.app.data.ConsultationRepository
 import id.cegahku.app.data.model.Recommendation
 import id.cegahku.app.ui.components.MutedText
 import id.cegahku.app.ui.components.SoftCard
@@ -51,7 +50,6 @@ fun RecommendationCard(rec: Recommendation, modifier: Modifier = Modifier) {
             Spacer(Modifier.width(8.dp))
             Text("Rekomendasi tenaga kesehatan", style = MaterialTheme.typography.titleSmall, color = BlueDark)
         }
-        Text(rec.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(rec.text, style = MaterialTheme.typography.bodyMedium)
         MutedText("${rec.byName} · ${rec.byRole} · ${rec.date}")
     }
@@ -60,7 +58,7 @@ fun RecommendationCard(rec: Recommendation, modifier: Modifier = Modifier) {
 /** Riwayat rekomendasi yang pernah diterima, terbaru di atas. */
 @Composable
 fun HistoryScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
-    val entries = DemoRepository.recommendations()
+    val entries = ConsultationRepository.recommendations()
     Column(Modifier.fillMaxSize().background(AppBackground).windowInsetsPadding(WindowInsets.statusBars)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Kembali") }
@@ -84,8 +82,7 @@ fun HistoryScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(rec.title, style = MaterialTheme.typography.titleSmall)
-                        MutedText(rec.text.lines().drop(1).firstOrNull()?.removePrefix("• ") ?: rec.text)
+                        Text(rec.summary, style = MaterialTheme.typography.titleSmall)
                         MutedText("${rec.byName} · ${rec.date}")
                     }
                 }
@@ -97,7 +94,7 @@ fun HistoryScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
 /** Satu rekomendasi lengkap, dengan jalan pintas ke chat. */
 @Composable
 fun RecommendationScreen(consultationId: String, onBack: () -> Unit, onOpenChat: (String) -> Unit) {
-    val consultation = DemoRepository.findConsultation(consultationId)
+    val consultation = ConsultationRepository.find(consultationId)
     val rec = consultation?.recommendation
     Column(Modifier.fillMaxSize().background(AppBackground).windowInsetsPadding(WindowInsets.statusBars)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

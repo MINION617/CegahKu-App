@@ -7,6 +7,7 @@ import io.github.jan.supabase.auth.exception.AuthRestException
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.postgrest.exception.PostgrestRestException
+import io.github.jan.supabase.realtime.Realtime
 import kotlinx.coroutines.CancellationException
 import java.io.IOException
 
@@ -16,6 +17,7 @@ val supabase by lazy {
     createSupabaseClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_KEY) {
         install(Auth)
         install(Postgrest)
+        install(Realtime)
     }
 }
 

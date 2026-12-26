@@ -33,7 +33,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import id.cegahku.app.data.AccountRepository
-import id.cegahku.app.data.DemoRepository
+import id.cegahku.app.data.ConsultationRepository
 import id.cegahku.app.data.supabase
 import id.cegahku.app.data.supabaseConfigured
 import id.cegahku.app.data.tryServer
@@ -61,7 +61,7 @@ fun AccountGate(content: @Composable () -> Unit) {
         is SessionStatus.NotAuthenticated -> {
             LaunchedEffect(Unit) {
                 AccountRepository.clear()
-                DemoRepository.clear()
+                ConsultationRepository.clear()
             }
             AuthScreen()
         }
@@ -78,7 +78,14 @@ private fun SignedIn(content: @Composable () -> Unit) {
 
     // Dimuat ulang tiap aplikasi dibuka lagi, karena data ibu bisa baru saja diubah nakes.
     LifecycleResumeEffect(attempt) {
-        val job = scope.launch { error = tryServer { AccountRepository.load() } }
+        val job = scope.launch {
+            error = tryServer {
+                AccountRepository.load()
+                ConsultationRepository.load()
+            }
+            // Tetap didengarkan saat internet putus, supaya data menyusul begitu tersambung lagi.
+            if (AccountRepository.mother != null) tryServer { ConsultationRepository.listen() }
+        }
         onPauseOrDispose { job.cancel() }
     }
 

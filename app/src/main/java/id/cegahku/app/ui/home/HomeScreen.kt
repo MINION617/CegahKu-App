@@ -54,7 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.cegahku.app.data.AccountRepository
-import id.cegahku.app.data.DemoRepository
+import id.cegahku.app.data.ConsultationRepository
 import id.cegahku.app.data.model.GrowthRecord
 import id.cegahku.app.data.model.HealthWorker
 import id.cegahku.app.data.model.initialsOf
@@ -90,7 +90,7 @@ fun HomeScreen(
     onOpenHistory: () -> Unit,
     onOpenMother: () -> Unit,
 ) {
-    val repo = DemoRepository
+    val repo = ConsultationRepository
     val account = AccountRepository
     val mother = account.mother ?: return
     val child = account.child ?: return
@@ -125,7 +125,7 @@ fun HomeScreen(
             if (account.workers.isEmpty()) MutedText("Belum ada tenaga kesehatan yang aktif.")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(account.workers) { w ->
-                    WorkerCard(w) { repo.openConsultationFor(w)?.let { onOpenChat(it.id) } ?: onStartCheck() }
+                    WorkerCard(w) { repo.openWith(w)?.let { onOpenChat(it.id) } ?: onStartCheck() }
                 }
             }
         }
@@ -133,7 +133,7 @@ fun HomeScreen(
         item {
             SoftCard(Modifier.fillMaxWidth()) {
                 repo.recommendations().firstOrNull()?.let { entry ->
-                    HistoryRow(Icons.Outlined.Description, "Rekomendasi terakhir", entry.second.title, entry.second.date)
+                    HistoryRow(Icons.Outlined.Description, "Rekomendasi terakhir", entry.second.summary, entry.second.date)
                 }
                 HistoryRow(Icons.Outlined.Straighten, "Ukur terakhir", latest?.let { "${fmt(it.heightCm)} cm · ${fmt(it.weightKg)} kg" } ?: "Belum ada pengukuran", latest?.let { "bulan ke-${it.ageMonths}" }.orEmpty())
                 repo.consultations.firstOrNull()?.let { HistoryRow(Icons.Outlined.Forum, "Konsultasi terakhir", it.topic, it.status.label) }
