@@ -31,6 +31,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +64,8 @@ import id.cegahku.app.ui.theme.StatusAmber
 @Composable
 fun ProfileScreen() {
     val repo = ConsultationRepository
+    // Data ibu diubah nakes di website dan tidak dikirim lewat real-time, jadi diambil lagi tiap Profil dibuka.
+    LaunchedEffect(Unit) { tryServer { AccountRepository.load() } }
     val m = AccountRepository.mother ?: return
     val c = AccountRepository.child ?: return
     val scope = rememberCoroutineScope()
